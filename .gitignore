@@ -7,3 +7,10 @@
 *.sof
 *.pof
 .qws
+*.bak
+transcript
+work/
+*.qws
+db/
+incremental_db/
+output_files/

@@ -5,6 +5,9 @@ module debug_probe_phase3_top (
     input  logic       ROW_0,
     input  logic       SW0,
     input  logic       SW1,
+	 input  logic       SW2,
+	 input  logic       SW3,
+	 input  logic       SW4,
     input  logic       GPIO_1,
 
     output logic       GPIO_3,
@@ -52,6 +55,13 @@ module debug_probe_phase3_top (
     logic [3:0] hex0_value;
     logic [3:0] hex1_value;
     logic [7:0] stats_value;
+	 
+	 logic [1:0] rate_sel_sync;
+	 logic tick_sample;
+	 
+	 logic trig_src_sync;
+	logic gpio_rise_pulse;
+	logic trigger_pulse_sel;
 
     assign key1_pressed_raw = ~KEY1;
     assign trigger_in       = ~ROW_0;
@@ -106,8 +116,7 @@ module debug_probe_phase3_top (
     assign arm_event =
         press_pulse && (capture_state == 2'd0);
 
-    assign trigger_event =
-        trigger_rise_pulse && (capture_state == 2'd1);
+    assign trigger_event = trigger_pulse_sel && (capture_state == 2'd1);
 
     // Phase 3: sóng thử ra GPIO_3, nối vòng sang GPIO_1.
     test_wave_gen #(
@@ -134,7 +143,7 @@ module debug_probe_phase3_top (
 
         .arm_pulse       (arm_event),
         .trigger_pulse   (trigger_event),
-        .sample_tick     (tick_1ms),
+        .sample_tick(tick_sample),
         .sample_data     (sample_data),
 
         .rd_addr         (read_addr),
@@ -149,6 +158,20 @@ module debug_probe_phase3_top (
         .write_addr      (write_addr),
         .samples_written (samples_written)
     );
+	 
+	 sync_2ff u_trig_src_sync (
+		 .clk(MAX10_CLK1_50), .rst_n(KEY0),
+		 .async_in(SW4), .sync_out(trig_src_sync)
+	);
+
+	edge_detect u_gpio_edge (
+		 .clk       (MAX10_CLK1_50),
+		 .rst_n     (KEY0),
+		 .level_in  (gpio_sync),
+		 .pulse_out (gpio_rise_pulse)
+	);
+
+	assign trigger_pulse_sel = trig_src_sync ? gpio_rise_pulse : trigger_rise_pulse;
 
     // Đếm trên đúng mẫu được ghi vào RAM.
     ones_counter u_ones_counter (
@@ -160,6 +183,20 @@ module debug_probe_phase3_top (
         .ones_count        (ones_count),
         .transitions_count (transitions_count)
     );
+	 
+	 sync_2ff u_rate0_sync (
+			 .clk(MAX10_CLK1_50), .rst_n(KEY0),
+			 .async_in(SW2), .sync_out(rate_sel_sync[0])
+		);
+		sync_2ff u_rate1_sync (
+			 .clk(MAX10_CLK1_50), .rst_n(KEY0),
+			 .async_in(SW3), .sync_out(rate_sel_sync[1])
+		);
+
+		sample_tick_gen #(.CLK_HZ(50_000_000)) u_sample_tick (
+			 .clk(MAX10_CLK1_50), .rst_n(KEY0),
+			 .rate_sel(rate_sel_sync), .tick(tick_sample)
+		);
 
     always_ff @(posedge MAX10_CLK1_50 or negedge KEY0) begin
         if (!KEY0)
